@@ -305,6 +305,7 @@ body.cardmode #wrap{margin:0}body.cardmode main{padding:0;max-width:none}
 .yrn{display:grid;gap:7px}.yrn div{display:grid;grid-template-columns:10px 1fr auto;gap:8px;align-items:center;font-size:13px}.yrn i{width:10px;height:10px;border-radius:3px}.yrn b{font-size:15px}
 .yrf{display:flex;gap:14px;flex-wrap:wrap;border-top:1px solid var(--bd);padding-top:10px;font-size:12px;color:var(--tx2)}.yrf b{color:#fff;font-size:14px}
 td.gold{color:#fab219;font-weight:700}
+.stale{margin-bottom:14px}.stale a{color:#8fb6ff}
 @media(max-width:560px){.recs{grid-template-columns:1fr 1fr;gap:10px}.pr.mb{padding:12px 13px}.pr.mb b{font-size:22px}.pr.mb i{font-size:11px}.medal{font-size:9.5px;padding:2px 7px}}
 @media(prefers-reduced-motion:reduce){.card,.ln,.gp,.rd,.bgrow path,.rb i,.wbar i,.gbar i{animation:none!important}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
@@ -1526,6 +1527,9 @@ function lastSummary(){const a=ACTS[0];if(!a)return null;const sim=similarOf(a),
 function goalProg(){const g=S.goal,gd=GD[g.d]||GD['10k'],ts=parseT(g.t),cv=curVdot();if(!cv||!ts)return null;const Vt=vdotOf(gd[1],ts),pred=timeAt(cv.v,gd[1]);
  const lo=Vt-6,p=clamp((cv.v-lo)/(Vt-lo)*100);return{gd,ts,pred,gap:pred-ts,Vc:cv.v,Vt,p}}
 
+function dataAge(){const t=new Date(),today=toMs(new Date(t.getTime()-t.getTimezoneOffset()*60000).toISOString().slice(0,10)),c=[ACTS[0]&&ACTS[0].ms,OTH[0]&&OTH[0].ms,...REC.r.slice(-1).map(r=>r.ms)].filter(Boolean),last=c.length?Math.max(...c):null;return{last,days:last==null?null:Math.round((today-last)/DAY)}}
+function staleBox(){const g=dataAge();if(g.days==null||g.days<2)return'';
+ return`<div class="card warn stale"><h4><span>▲</span>Sem dados novos do relógio desde ${fmtDM(g.last)} (há ${g.days} dias)<span class="badge">sincronize</span></h4><p>O painel buscou o Garmin normalmente, mas não há nada novo lá. Quase sempre o relógio parou de sincronizar com o celular. Abra o app <b>Garmin Connect</b> e puxe a tela para baixo. Se acontecer com frequência, tire o Garmin Connect da economia de bateria do celular.</p><p class="note" style="margin:6px 0 0">O painel atualiza sozinho às 05h e às 07h20. Para atualizar na hora depois de sincronizar: <a href="https://github.com/pedronitrom-cmd/garmin-performance/actions/workflows/garmin-sync.yml" target="_blank" rel="noopener">GitHub → Run workflow</a>.</p></div>`}
 function installBox(){if(matchMedia('(display-mode: standalone)').matches||navigator.standalone)return'';try{if(localStorage.getItem('gp_inst')==='x')return''}catch(e){}
  const ios=/iphone|ipad|ipod/i.test(navigator.userAgent);
  return`<div class="card inst" id="inst"><div class="ilogo"><svg viewBox="0 0 24 24" fill="none" stroke="#06101f" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13h4l2.5-6 4 11 2.5-5H21"/></svg></div><div><b>Instale na tela inicial</b><span>${ios?'No Safari, toque em Compartilhar e depois em "Adicionar à Tela de Início".':'Abre em tela cheia, como um aplicativo, e atualiza sozinho.'}</span></div>${ios?'':'<button class="btn" id="instb">Instalar</button>'}<button class="x" id="instx" aria-label="Dispensar">×</button></div>`}
@@ -1544,7 +1548,7 @@ function pgHoje(){const rd=readiness(),T=today(rd),N=NOW(),ws=weekStrip(T),ls=la
   lc=`<div class="card lastc"><span class="kick">${when} · ${fmtDM(a.ms)} ${a.t}</span><h3>${esc(a.title)}</h3><div class="twm"><div><b>${f1(a.km,1)}</b><span>km</span></div><div><b>${fmtP(a.pace)}</b><span>/km</span></div><div><b>${f1(a.hr,0)}</b><span>bpm</span></div></div><p>${ls.n>=3?`Contra ${ls.n} treinos parecidos: ${ls.dp!=null?(Math.abs(ls.dp)<2?'ritmo na média':`${Math.round(Math.abs(ls.dp))} s/km ${ls.dp<0?'mais rápido':'mais lento'}`):''}${ls.de!=null?`, eficiência ${ls.de>=0?'+':'−'}${f1(Math.abs(ls.de),1)}%`:''}.`:'Poucos treinos parecidos para comparar.'}${ls.fade!=null&&a.km>=5?` Segunda metade ${ls.fade<=0?'mais rápida':`${f1(ls.fade,1)}% mais lenta`}.`:''}</p><button class="btn ghost" data-go="ultimo">Análise do treino</button></div>`}
  const gc=gp?`<div class="card goal"><span class="kick">Rumo à meta</span><h3>${gp.gd[0]} em ${fmtT(gp.ts)}</h3><div class="gbar"><i style="width:${gp.p.toFixed(0)}%"></i><em style="left:${gp.p.toFixed(0)}%">hoje</em></div><div class="twm"><div><b>${fmtT(gp.pred)}</b><span>projeção atual</span></div><div><b style="color:${gp.gap>0?'#fab219':'#22d3c5'}">${gp.gap>0?'−'+fmtT(gp.gap):'✓'}</b><span>${gp.gap>0?'a cortar':'meta ao alcance'}</span></div><div><b>${f1(gp.Vc,1)}</b><span>VDOT · meta ${f1(gp.Vt,1)}</span></div></div><button class="btn ghost" data-go="meta">O que mudar</button></div>`:'';
  const ic=ins?`<div class="card insd"><span class="kick">💡 Insight do dia</span><p>${ins}</p></div>`:'';
- return installBox()+hero+`<div class="grid g2 mt">${tw}${wcard}</div><div class="grid g3 mt">${lc}${gc}${ic}</div>`+sech('Conquistas')+`<div class="grid bdgs">${bd.map(badgeHTML).join('')}</div>`}
+ return staleBox()+installBox()+hero+`<div class="grid g2 mt">${tw}${wcard}</div><div class="grid g3 mt">${lc}${gc}${ic}</div>`+sech('Conquistas')+`<div class="grid bdgs">${bd.map(badgeHTML).join('')}</div>`}
 
 /* cartão do Telegram */
 function pgCard(){const rd=readiness(),T=today(rd),N=NOW(),ws=weekStrip(T),ls=lastSummary(),gp=goalProg(),ins=pickInsight(),nm=firstName(),P=T.adj||T.plan,K=KIND[T.adj?(T.adj.km?'easy':'rest'):T.kind],dn=T.done;
@@ -1556,12 +1560,13 @@ function pgCard(){const rd=readiness(),T=today(rd),N=NOW(),ws=weekStrip(T),ls=la
  ${gp?`<div class="tgg"><div class="tgwl"><b>${gp.gd[0]} em ${fmtT(gp.ts)}</b><span>projeção ${fmtT(gp.pred)}</span></div><div class="gbar"><i style="width:${gp.p.toFixed(0)}%"></i></div></div>`:''}
  <div class="tgf">garmin-performance · ${fmtDM(N)}</div></div>`;
  const e=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'),strip=s=>String(s).replace(/<\/?b>/g,'§').replace(/<[^>]+>/g,'');
- const L=[`☀️ <b>${e(hello())}${nm?', '+e(nm):''}!</b> · ${e(dLong(N))}`,`${rd.lv.e} Prontidão <b>${rd.score}/100</b> · ${e(rd.lv.t)}${rd.fresh?'':' (sono ainda não sincronizou)'}`];
+ const ga=dataAge(),L=[`☀️ <b>${e(hello())}${nm?', '+e(nm):''}!</b> · ${e(dLong(N))}`,`${rd.lv.e} Prontidão <b>${rd.score}/100</b> · ${e(rd.lv.t)}${rd.fresh?'':' (sono ainda não sincronizou)'}`];
  if(dn.length)L.push(`🏃 <b>Hoje:</b> ${e(dn[0].title)} · ${f1(sum(dn.map(a=>a.km)),1)} km feito ✓`);else{L.push(`🏃 <b>Hoje:</b> ${e(niceT(P.t))}${P.km?' · '+f1(P.km,0)+' km':''}${P.p&&P.p!=='—'?' · '+e(P.p)+'/km':''}`);if(T.adj)L.push(`↳ <i>${e(T.adj.why)}</i>`)}
  if(ls){const a=ls.a,ago=Math.round((N-a.ms)/DAY);L.push(`📊 ${ago===0?'Hoje':ago===1?'Ontem':'Há '+ago+' dias'}: ${f1(a.km,1)} km a ${fmtP(a.pace)}/km · FC ${f1(a.hr,0)}${ls.de!=null?` · eficiência ${ls.de>=0?'+':'−'}${f1(Math.abs(ls.de),1)}% vs parecidos`:''}`)}
  {const yo=OTH.filter(o=>o.ms===N-DAY&&o.k!=='O');yo.forEach(o=>L.push(`${o.k==='F'?'⚽':'🏋️'} Ontem: ${OK[o.k][0].toLowerCase()} ${fmtH(o.sec)}${o.hr?' · FC '+o.hr:''}${o.ld?' · carga '+o.ld:''}`))}
  L.push(`📅 Semana: ${f1(ws.dk,0)} de ${f1(ws.pk,0)} km planejados`);
  if(gp)L.push(`🎯 ${e(gp.gd[0])} em ${fmtT(gp.ts)}: projeção ${fmtT(gp.pred)}${gp.gap>0?` (faltam ${fmtT(gp.gap)})`:' ✓'}`);
+ if(ga.days>=2)L.push('',`⚠️ <b>Sem dados novos do relógio desde ${fmtDM(ga.last)}.</b> Abra o Garmin Connect e sincronize.`);
  if(ins)L.push('','💡 '+e(strip(ins)).replace(/§([^§]*)§/g,'<b>$1</b>'));
  let cap=L.join('\n');if(cap.length>1000)cap=cap.slice(0,990)+'…';
  window.TG={caption:cap,score:rd.score};return html}
@@ -1613,7 +1618,7 @@ function render(){
  const rg=$('#rng');rg.style.display=pg[4]?'':'none';
  rg.innerHTML=[['all','Tudo'],['12m','12 meses'],['6m','6 meses'],['90d','90 dias'],['30d','30 dias']].map(([k,t])=>`<button data-r="${k}" class="${S.range===k?'on':''}">${t}</button>`).join('');
  rg.querySelectorAll('button').forEach(b=>b.onclick=()=>{S.range=b.dataset.r;S.all=false;render()});
- $('#stamp').innerHTML=`${ACTS.length} atividades · até ${fmtD(ACTS[0].ms)}<br>${esc(SRC)}`;
+ {const g=typeof dataAge==='function'?dataAge():{};$('#stamp').innerHTML=`${ACTS.length} corridas · dados até ${g.last?fmtD(g.last):fmtD(ACTS[0].ms)}${g.days>=2?' <b style="color:#fab219">(desatualizado)</b>':''}<br>${esc(SRC)}`}
  $('#app').innerHTML=pg[3]();
  $('#app').querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
  if(S.page==='hoje'){const x=$('#instx');if(x)x.onclick=()=>{try{localStorage.setItem('gp_inst','x')}catch(e){}$('#inst').remove()};const ib=$('#instb');if(ib)ib.onclick=async()=>{if(window._bip){window._bip.prompt();await window._bip.userChoice;$('#inst').remove()}else ib.outerHTML='<span class="note" style="margin:0">Use o menu do navegador → "Instalar app" ou "Adicionar à tela inicial".</span>'}}
