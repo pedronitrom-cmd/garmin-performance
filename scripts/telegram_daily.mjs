@@ -1,6 +1,6 @@
 // Resumo diário no Telegram: abre o painel gerado em modo cartão, tira a foto
 // do cartão e envia com legenda e botões. Uso: node scripts/telegram_daily.mjs [--dry]
-import { chromium } from 'playwright-core';
+import { renderCard } from './daily_card.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -19,28 +19,8 @@ if (!fs.existsSync(page)) {
   process.exit(1);
 }
 
-const exe = process.env.CHROME_PATH ||
-  ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium-browser', '/usr/bin/chromium']
-    .find((p) => fs.existsSync(p));
-
-const browser = await chromium.launch({ executablePath: exe, args: ['--no-sandbox'] });
-const ctx = await browser.newContext({
-  viewport: { width: 540, height: 1000 },
-  deviceScaleFactor: 2,
-  timezoneId: 'America/Sao_Paulo',
-  locale: 'pt-BR',
-  reducedMotion: 'reduce',
-});
-const tab = await ctx.newPage();
-const errors = [];
-tab.on('pageerror', (e) => errors.push(e.message));
-await tab.goto('file://' + page + '#card');
-await tab.waitForFunction(() => window.TG, null, { timeout: 20000 });
-await tab.waitForTimeout(400);
-const tg = await tab.evaluate(() => window.TG);
-const png = await (await tab.$('#tgcard')).screenshot({ type: 'png' });
-await browser.close();
-if (errors.length) console.log('Avisos da página:', errors.slice(0, 3).join(' | '));
+const tg = await renderCard(page);
+const png = tg.png;
 
 if (dry) {
   fs.writeFileSync('output/telegram_card.png', png);

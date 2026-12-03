@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   schedule:
     - cron: "0 8 * * *"    # 05:00 BRT: atualiza o painel
-    - cron: "20 10 * * *"  # 07:20 BRT: atualiza e envia o resumo do dia no Telegram
+    - cron: "20 10 * * *"  # 07:20 BRT: atualiza e envia o resumo do dia (Telegram e WhatsApp)
 
 permissions:
   contents: read
@@ -31,6 +31,17 @@ jobs:
         run: python scripts/build_dashboard.py
       - name: Build Performance Center page
         run: python scripts/build_performance.py
+      - name: Build daily card (image and WhatsApp text)
+        continue-on-error: true
+        env:
+          SITE_URL: https://garmin-performance.vercel.app/performance.html
+          DAILY_SEND: ${{ github.event_name == 'workflow_dispatch' || github.event.schedule == '20 10 * * *' }}
+        run: |
+          npm install --no-save --no-audit --no-fund playwright-core@1.49.1
+          node scripts/daily_card.mjs
+          # O envio no WhatsApp acontece depois da publicação do site; só no resumo das 07:20
+          # (ou execução manual) é que o texto fica no pacote publicado.
+          if [ "$DAILY_SEND" != "true" ]; then rm -f output/whatsapp.txt; fi
       - name: Send Telegram daily summary
         if: github.event_name == 'workflow_dispatch' || github.event.schedule == '20 10 * * *'
         continue-on-error: true
@@ -43,7 +54,7 @@ jobs:
             echo "Telegram ainda não configurado: adicione os segredos TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID."
             exit 0
           fi
-          npm install --no-save --no-audit --no-fund playwright-core@1.49.1
+          [ -d node_modules/playwright-core ] || npm install --no-save --no-audit --no-fund playwright-core@1.49.1
           node scripts/telegram_daily.mjs
       - name: Save complete Garmin export
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

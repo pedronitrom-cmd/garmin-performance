@@ -37,6 +37,10 @@ jobs:
           if [ -f artifact/analysis.html ]; then cp artifact/analysis.html site/analysis.html; fi
           if [ -f artifact/performance.html ]; then cp artifact/performance.html site/performance.html; fi
           printf 'Garmin Performance dashboard publication.\\n' > site/README.txt
+          for f in hoje.html hoje.png hoje.jpg; do if [ -f "artifact/$f" ]; then cp "artifact/$f" site/; fi; done
+          mkdir -p "$RUNNER_TEMP/daily"
+          cp scripts/whatsapp_daily.mjs "$RUNNER_TEMP/daily/"
+          if [ -f artifact/whatsapp.txt ]; then cp artifact/whatsapp.txt "$RUNNER_TEMP/daily/"; fi
           if [ -d web ]; then cp -r web/. site/; fi
 
       - name: Publish site branch
@@ -49,9 +53,25 @@ jobs:
           cp site/README.txt README.txt
           if [ -f site/analysis.html ]; then cp site/analysis.html .; fi
           if [ -f site/performance.html ]; then cp site/performance.html .; fi
-          for f in site/manifest.webmanifest site/sw.js site/*.png; do if [ -f "$f" ]; then cp "$f" .; fi; done
+          for f in site/manifest.webmanifest site/sw.js site/*.png site/hoje.html site/hoje.jpg; do if [ -f "$f" ]; then cp "$f" .; fi; done
           rm -rf artifact site
           git add index.html README.txt
-          for f in analysis.html performance.html manifest.webmanifest sw.js *.png; do if [ -f "$f" ]; then git add "$f"; fi; done
+          for f in analysis.html performance.html manifest.webmanifest sw.js *.png hoje.html hoje.jpg; do if [ -f "$f" ]; then git add "$f"; fi; done
           git commit -m "Publish Garmin dashboard"
           git push --force origin publish
+
+      - name: Send WhatsApp daily summary
+        continue-on-error: true
+        env:
+          WHATSAPP_PHONE: ${{ secrets.WHATSAPP_PHONE }}
+          WHATSAPP_APIKEY: ${{ secrets.WHATSAPP_APIKEY }}
+        run: |
+          if [ ! -f "$RUNNER_TEMP/daily/whatsapp.txt" ]; then
+            echo "Sem resumo do dia nesta execução (o WhatsApp só sai às 07:20 ou em execução manual)."
+            exit 0
+          fi
+          if [ -z "$WHATSAPP_PHONE" ] || [ -z "$WHATSAPP_APIKEY" ]; then
+            echo "WhatsApp ainda não configurado: adicione os segredos WHATSAPP_PHONE e WHATSAPP_APIKEY."
+            exit 0
+          fi
+          node "$RUNNER_TEMP/daily/whatsapp_daily.mjs" "$RUNNER_TEMP/daily/whatsapp.txt"
