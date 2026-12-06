@@ -457,11 +457,13 @@ function stackChart({cats,stacks,colors,w=CW(),h=230,tip,yfmt=v=>v,labels}){
   s+=`<rect class="hit" x="${F.m.l+bw*i}" y="${F.m.t}" width="${bw}" height="${F.ih}"${tipA(tip(i))}/>`});
  return`<svg viewBox="0 0 ${w} ${h}" role="img">${s}</svg>`}
 
-function scatter({pts,w=CW(),h=250,yfmt,xmin,xmax,ymin,ymax,flip=false,xfmt}){
+function scatter({pts,w=CW(),h=250,yfmt,xmin,xmax,ymin,ymax,flip=false,xfmt,trend=false,zero=false}){
  const F=frame(w,h,{l:50,r:14,t:12,b:26});const xv=pts.map(p=>p.x),yv=pts.map(p=>p.y);if(!pts.length)return noData;
  const x0=xmin??Math.min(...xv),x1=xmax??Math.max(...xv);let tk=nice(ymin??Math.min(...yv),ymax??Math.max(...yv),5);const lo=tk[0],hi=tk[tk.length-1];
  const x=v=>F.m.l+(x1===x0?F.iw/2:(v-x0)/(x1-x0)*F.iw),y=v=>flip?F.m.t+(v-lo)/(hi-lo)*F.ih:F.m.t+F.ih-(v-lo)/(hi-lo)*F.ih;
  let s=tk.map(v=>`<line x1="${F.m.l}" x2="${w-F.m.r}" y1="${y(v)}" y2="${y(v)}" stroke="#232d45"/><text x="${F.m.l-7}" y="${y(v)+3.5}" text-anchor="end">${yfmt(v)}</text>`).join('')+xTicksT(F,x,x0,x1,xfmt||fmtM,5);
+ if(zero&&lo<0&&hi>0)s+=`<line x1="${F.m.l}" x2="${w-F.m.r}" y1="${y(0)}" y2="${y(0)}" stroke="#4a5878" stroke-dasharray="3 4"/>`;
+ if(trend&&pts.length>=3){const mx=mean(xv),my=mean(yv);let a=0,b=0;pts.forEach(p=>{a+=(p.x-mx)*(p.y-my);b+=(p.x-mx)**2});if(b){const sl=a/b,c=my-sl*mx,cl=v=>Math.max(lo,Math.min(hi,v));s+=`<line x1="${x(x0)}" y1="${y(cl(c+sl*x0))}" x2="${x(x1)}" y2="${y(cl(c+sl*x1))}" stroke="#fab219" stroke-width="1.6" stroke-dasharray="6 5" opacity=".85"/>`}}
  pts.forEach(p=>{s+=`<circle cx="${x(p.x).toFixed(1)}" cy="${y(p.y).toFixed(1)}" r="5" fill="${p.c}" class="pt"/><circle cx="${x(p.x).toFixed(1)}" cy="${y(p.y).toFixed(1)}" r="12" fill="transparent"${tipA(p.tip)}/>`});
  return`<svg viewBox="0 0 ${w} ${h}" role="img">${s}</svg>`}
 
@@ -1438,6 +1440,66 @@ function pgMensal(){const N=NOW(),ks=monthKeys();if(!ks.length)return noData;con
  const tbl=`<div class="card mt"><h4>Todos os meses</h4><p class="sub">Em dourado, o melhor mês de cada coluna. Ritmo: menor é melhor. Mês atual em azul.</p><div class="sc"><table><thead><tr><th class="l">Mês</th>${cols2.map(c=>`<th>${c[1]}</th>`).join('')}</tr></thead><tbody>${tr}</tbody></table></div></div>`;
  return ctl+sech('Recordes de mês')+`<div class="grid recs">${rec}</div>`+hd+sech('Mês a mês')+`<div class="mt">${c1}</div>`+c2+`<div class="grid g2 mt">${mxC}<div></div></div>`.replace('<div></div></div>','</div>')+an+tbl}
 
+/* ============ Paradas e retomadas ============ */
+function breakEpisodes(thr){const R=ACTS.filter(a=>a.ty==='R'||a.ty==='T').slice().sort((a,b)=>a.ms-b.ms),days=[...new Set(R.map(a=>a.ms))].sort((a,b)=>a-b),gaps=[];
+ for(let i=1;i<days.length;i++){const off=Math.round((days[i]-days[i-1])/DAY)-1;if(off>=5)gaps.push({a:days[i-1],b:days[i],off})}
+ /* junta paradas separadas por um retorno curto (até 10 dias e 3 corridas) em um "período de baixa" */
+ const eps=[];gaps.forEach(g=>{const p=eps[eps.length-1];if(p){const between=days.filter(d=>d>p.b-1&&d<g.a+1),span=Math.round((g.a-p.b)/DAY);if(span<=10&&p.runsIn+between.length<=3){p.b=g.b;p.off+=g.off;p.parts.push(g);p.runsIn+=between.length;return}}eps.push({a:g.a,b:g.b,off:g.off,parts:[g],runsIn:0})});
+ const NOWd=NOW(),last=days[days.length-1],cur=Math.round((NOWd-last)/DAY);
+ return{eps:eps.filter(e=>e.off>=thr),days,last,cur}}
+function epStats(e,L,ix){const span=Math.round((e.b-e.a)/DAY)-1,easy=a=>isEasy(a)&&a.hr>0;
+ const pre=ACTS.filter(a=>a.ms<=e.a&&a.ms>e.a-35*DAY&&easy(a)),post=ACTS.filter(a=>a.ms>=e.b&&easy(a)).sort((a,b)=>a.ms-b.ms);
+ const efPre=pre.length>=3?median(pre.map(EF)):null,first=post.slice(0,3),efPost=efPre&&first.length>=2?median(first.map(EF)):null;
+ let rec=null;if(efPre){for(let i=2;i<post.length;i++){if(post[i].ms>e.b+120*DAY)break;const m=median(post.slice(i-2,i+1).map(EF));if(m>=efPre*.98){rec=Math.round((post[i].ms-e.b)/DAY);break}}}
+ const okH=e.a>=L.xs[0]+56*DAY,ci=ix.get(e.a),cj=ix.get(e.b-DAY),ctlA=okH&&ci!=null?L.ctl[ci]:null,ctlB=okH&&cj!=null?L.ctl[cj]:null;
+ const kmW=(from,to)=>sum(ACTS.filter(a=>a.ms>=from&&a.ms<to).map(a=>a.km))/((to-from)/(7*DAY));
+ const oth=OTH.filter(o=>o.ms>e.a&&o.ms<e.b&&o.k!=='O');
+ return{span,efPre,efPost,dEF:efPre&&efPost?(efPost/efPre-1)*100:null,rec,recOpen:efPre&&rec==null&&(NOW()-e.b)<120*DAY,ctlA,ctlB,dCTL:ctlA&&ctlB!=null?(ctlB/ctlA-1)*100:null,kmPre:kmW(e.a-27*DAY,e.a+DAY),kmPost:kmW(e.b,Math.min(e.b+28*DAY,NOW()+DAY)),pacePre:pre.length?median(pre.map(a=>a.pace)):null,pacePost:first.length?median(first.map(a=>a.pace)):null,hrPre:pre.length?median(pre.map(a=>a.hr)):null,hrPost:first.length?median(first.map(a=>a.hr)):null,F:oth.filter(o=>o.k==='F').length,M:oth.filter(o=>o.k==='M').length,nPost:first.length}}
+function fitLine(P){const n=P.length;if(n<3)return null;const mx=mean(P.map(p=>p[0])),my=mean(P.map(p=>p[1]));let a=0,b=0;P.forEach(([x,y])=>{a+=(x-mx)*(y-my);b+=(x-mx)**2});if(!b)return null;const s=a/b;return{s,c:my-s*mx}}
+
+function pgParadas(){const thr=+(S.pthr||7),E=breakEpisodes(thr);if(!E.days.length)return noData;
+ const sv=S.lall;S.lall='0';const L=loadSeries();S.lall=sv;const ix=new Map(L.xs.map((x,i)=>[x,i]));
+ const eps=E.eps.map(e=>Object.assign(e,epStats(e,L,ix))),N=NOW();
+ const ctl=`<div class="ctl" style="margin-bottom:14px"><span>Considerar parada a partir de:</span><select data-sx="pthr">${[5,7,10,14].map(n=>`<option value="${n}"${thr===n?' selected':''}>${n} dias sem correr</option>`).join('')}</select><span class="note" style="margin:0">Paradas separadas por poucos treinos (até 3 corridas em 10 dias) contam como um período só.</span></div>`;
+ if(!eps.length)return ctl+`<p class="note">Nenhuma parada de ${thr} dias ou mais no histórico.</p>`;
+ /* situação atual */
+ const cur=E.cur,lastE=eps[eps.length-1];
+ const curBox=cur>=3?`<div class="card ${cur>=thr?'warn':'info'} stale"><h4><span>●</span>Você está há ${cur} dias sem correr<span class="badge">última: ${fmtDM(E.last)}</span></h4><p>${(()=>{const sh=eps.filter(e=>e.dEF!=null&&e.off<=21),est=cur>=7&&sh.length>=2?median(sh.map(e=>e.dEF)):null;return`Pelo decaimento da carga, a sua forma de corrida já caiu cerca de ${f1((1-Math.exp(-cur/42))*100,0)}%.${est!=null&&est<0?` Pelo seu histórico, depois de uma parada assim a volta costuma vir com eficiência ${f1(-est,1)}% menor nos primeiros treinos.`:''} Volte com 2 ou 3 treinos fáceis antes de qualquer intensidade.`})()}</p></div>`:'';
+ /* destaque: período mais recente */
+ const r=lastE,rk=(v,d=1)=>v==null?'—':(v>=0?'+':'−')+f1(Math.abs(v),d)+'%';
+ const hero=`<div class="card today" style="--rc:#ec835a"><span class="kick">Período mais recente</span><h2 style="font-size:24px">${fmtD(r.a)} → ${fmtD(r.b)}</h2><p style="margin:0;color:var(--tx2)">${r.runsIn?`${r.off} dias sem correr em ${r.span} dias, com só ${r.runsIn} corrida${r.runsIn>1?'s':''} no meio.`:`${r.off} dias seguidos sem correr.`} ${r.F||r.M?`Nesse período você fez ${r.F?r.F+' futebol':''}${r.F&&r.M?' e ':''}${r.M?r.M+' musculação':''}.`:'Sem outras atividades no período.'}</p>
+ <div class="twm" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-top:14px"><div><b style="color:#ec835a">${rk(r.dCTL,0)}</b><span>forma (CTL) ${r.ctlA?f1(r.ctlA,0)+' → '+f1(r.ctlB,0):''}</span></div><div><b style="color:${r.dEF!=null&&r.dEF<0?'#ec835a':'#22d3c5'}">${r.dEF==null&&r.nPost<2?'aguardando':rk(r.dEF)}</b><span>eficiência na volta${r.dEF==null&&r.nPost<2?' (2 treinos fáceis)':''}</span></div><div><b>${r.rec!=null?r.rec+' dias':r.recOpen?'em curso':'—'}</b><span>para recuperar a eficiência</span></div><div><b>${f1(r.kmPre,0)} → ${f1(r.kmPost,0)}</b><span>km/semana antes → depois</span></div></div></div>`;
+ /* insights */
+ const ok=eps.filter(e=>e.dEF!=null),f=fitLine(ok.map(e=>[e.off,e.dEF])),rr=eps.filter(e=>e.rec!=null),act=ok.filter(e=>e.F+e.M>=2),idle=ok.filter(e=>e.F+e.M<2);
+ const ev=[],add=(sev,tag,title,text)=>ev.push({sev,tag,title,text}),ic={ok:'✓',warn:'▲',bad:'✕',info:'●'};
+ const longest=eps.slice().sort((a,b)=>b.off-a.off)[0];add('info',longest.off+' dias','Maior parada',`De ${fmtD(longest.a)} a ${fmtD(longest.b)}${longest.runsIn?`, com ${longest.runsIn} corrida${longest.runsIn>1?'s':''} no meio`:''}.${longest.dCTL!=null?` A forma caiu ${rk(longest.dCTL,0)}`:' Foi no começo do histórico, sem base para medir a forma'}${longest.dEF!=null?` e a eficiência voltou ${rk(longest.dEF)}`:''}${longest.rec!=null?`; levou ${longest.rec} dias para recuperar`:''}.`);
+ {const sh=ok.filter(e=>e.off<=21),lg=ok.filter(e=>e.off>21);if(f&&f.s<0&&ok.length>=4)add('warn','−'+f1(Math.abs(f.s*7),1)+'%/sem','Quanto custa cada semana parado',`No seu histórico (${ok.length} paradas), cada semana sem correr tira em média ${f1(Math.abs(f.s*7),1)}% da eficiência nos treinos fáceis da volta. A forma (CTL) cai cerca de ${f1((1-Math.exp(-7/42))*100,0)}% por semana parada.`);
+  else if(sh.length>=2)add(median(sh.map(e=>e.dEF))<0?'warn':'info',rk(median(sh.map(e=>e.dEF))),'Quanto você perde numa parada',`Nas paradas de até 3 semanas (${sh.length}), você voltou com eficiência ${rk(median(sh.map(e=>e.dEF)))} na mediana.${lg.length?` Nas mais longas (${lg.length}) o resultado variou de ${rk(Math.min(...lg.map(e=>e.dEF)))} a ${rk(Math.max(...lg.map(e=>e.dEF)))}, porque elas aconteceram no começo do histórico, quando você ainda estava evoluindo rápido.`:''} A forma (CTL) cai cerca de ${f1((1-Math.exp(-7/42))*100,0)}% por semana parada.`)}
+ if(rr.length>=3){const m=median(rr.map(e=>e.rec)),pd=median(rr.map(e=>e.rec/Math.max(1,e.off)));add('info',f1(m,0)+' dias','Tempo de recuperação',`Na mediana, a sua eficiência volta ao nível de antes ${f1(m,0)} dias depois da retomada, cerca de ${f1(pd,1)} dia${pd>=1.5?'s':''} de volta para cada dia parado.`)}
+ if(act.length>=2&&idle.length>=2){const a=median(act.map(e=>e.dEF/Math.max(1,e.off)*7)),b=median(idle.map(e=>e.dEF/Math.max(1,e.off)*7));add(a>b?'ok':'info',a>b?'ajuda':'sem efeito claro','Futebol e academia durante a parada',a>b?`Nas paradas em que você manteve futebol ou musculação, a eficiência caiu ${f1(Math.abs(a),1)}% por semana, contra ${f1(Math.abs(b),1)}% nas paradas totais. Manter algo ativo segura parte do condicionamento.`:`Não há diferença clara entre paradas com e sem futebol ou academia (${f1(a,1)}% × ${f1(b,1)}% por semana).`)}
+ const cnt=eps.filter(e=>e.a>=N-365*DAY).length;add(cnt>=3?'warn':'ok',cnt+' no ano','Frequência de paradas',`${cnt} parada${cnt===1?'':'s'} de ${thr}+ dias nos últimos 12 meses, somando ${sum(eps.filter(e=>e.a>=N-365*DAY).map(e=>e.off))} dias sem correr.${cnt>=3?' Paradas curtas e repetidas travam a evolução: a forma nunca chega a acumular.':''}`);
+ const evh=`<div class="ev">${ev.map(e=>`<div class="card ${e.sev}"><h4><span>${ic[e.sev]}</span>${e.title}<span class="badge">${e.tag}</span></h4><p>${e.text}</p></div>`).join('')}</div>`;
+ /* linha do tempo: forma com faixas das paradas */
+ const w=CW(),h=280,Fm={l:40,r:14,t:14,b:26},pw=w-Fm.l-Fm.r,ph=h-Fm.t-Fm.b,x0=L.xs[0],x1=L.xs[L.xs.length-1],X=v=>Fm.l+(v-x0)/(x1-x0)*pw,tkY=nice(0,Math.max(...L.ctl)*1.05,4),mx=tkY[tkY.length-1],Y=v=>Fm.t+ph-v/mx*ph,id=gid();
+ let s=gradV(id,'#4c8dff',.45,0);s=`<defs>${s}</defs>`;tkY.forEach(v=>s+=`<line x1="${Fm.l}" x2="${w-Fm.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="#232d45"/><text x="${Fm.l-6}" y="${Y(v)+3.5}" text-anchor="end">${v}</text>`);
+ let lm=-1;L.xs.forEach(v=>{const d=new Date(v);if(d.getUTCDate()===1&&d.getUTCMonth()%3===0&&d.getUTCMonth()!==lm){lm=d.getUTCMonth();s+=`<text x="${X(v).toFixed(1)}" y="${h-6}" text-anchor="middle">${MES[d.getUTCMonth()]}/${String(d.getUTCFullYear()).slice(2)}</text>`}});
+ eps.forEach(e=>{const a=X(e.a),b=X(e.b);s+=`<rect x="${a.toFixed(1)}" y="${Fm.t}" width="${Math.max(2,b-a).toFixed(1)}" height="${ph}" fill="rgba(236,131,90,.16)" stroke="rgba(236,131,90,.5)" stroke-width="1"${tipA(`<b>${e.off} dias sem correr</b><br>${fmtD(e.a)} → ${fmtD(e.b)}<br>Forma ${rk(e.dCTL,0)}${e.dEF!=null?'<br>Eficiência na volta '+rk(e.dEF):''}${e.rec!=null?'<br>Recuperou em '+e.rec+' dias':''}`)}/>${e.off>=10&&b-a>=24?`<text x="${((a+b)/2).toFixed(1)}" y="${Fm.t+12}" text-anchor="middle" style="fill:#ec835a;font-size:10.5px;font-weight:700">${e.off}d</text>`:''}`});
+ const P=L.ctl.map((v,i)=>[X(L.xs[i]),Y(v)]),dd=mono(P);s+=`<path d="${dd}L${P[P.length-1][0].toFixed(1)} ${Y(0)}L${P[0][0].toFixed(1)} ${Y(0)}Z" fill="url(#${id})" pointer-events="none"/><path class="ln" pathLength="1" d="${dd}" fill="none" stroke="#4c8dff" stroke-width="2" style="--c:#4c8dff" pointer-events="none"/>`;
+ const tl=card('Linha do tempo','Forma de corrida (CTL, 42 dias) com as paradas em laranja. Passe o dedo ou o mouse numa faixa para ver os números.',`<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Forma e paradas">${s}</svg>`);
+ /* dispersão: dias parado × queda */
+ const pts=ok.map(e=>({x:e.off,y:e.dEF,c:e.F+e.M>=2?'#8f80ee':'#ec835a',tip:`<b>${fmtD(e.a)} → ${fmtD(e.b)}</b><br>${e.off} dias sem correr<br>Eficiência na volta ${rk(e.dEF)}${e.F+e.M?`<br>${e.F} futebol · ${e.M} musculação no período`:''}`}));
+ const sc=pts.length>=3?scatter({pts,yfmt:v=>(v>0?'+':'')+f1(v,0)+'%',xfmt:v=>Math.round(v)+'d',trend:true,zero:true}):noData;
+ const ptsC=eps.filter(e=>e.dCTL!=null).map(e=>({x:e.off,y:e.dCTL,c:'#4c8dff',tip:`<b>${fmtD(e.a)} → ${fmtD(e.b)}</b><br>${e.off} dias · forma ${rk(e.dCTL,0)}`}));
+ const sc2=ptsC.length>=3?scatter({pts:ptsC,yfmt:v=>f1(v,0)+'%',xfmt:v=>Math.round(v)+'d'}):noData;
+ const g2=`<div class="grid g2 mt">${card('Dias parado × eficiência na volta','Cada ponto é uma parada. Abaixo de zero = voltou rendendo menos por batimento.',sc,legend([['Parada total','#ec835a'],['Manteve futebol/academia','#8f80ee']]))}${card('Dias parado × perda de forma','Queda da forma de corrida (CTL) do início ao fim da parada.',sc2)}</div>`;
+ /* tabela */
+ const sortBy=S.psort==='data'?'data':'dias',T=eps.slice().sort(sortBy==='data'?(a,b)=>b.a-a.a:(a,b)=>b.off-a.off);
+ const tr=T.map(e=>`<tr${e===lastE?' style="background:rgba(236,131,90,.08)"':''}><td class="l">${fmtD(e.a)}</td><td class="l">${fmtD(e.b)}</td><td><b>${e.off}</b>${e.runsIn?` <small style="color:var(--mu)">(${e.runsIn} corr. no meio)</small>`:''}</td><td>${e.F||e.M?`${e.F?e.F+'F':''}${e.F&&e.M?' · ':''}${e.M?e.M+'M':''}`:'—'}</td><td>${e.ctlA?f1(e.ctlA,0)+' → '+f1(e.ctlB,0):'—'}</td><td><span class="dl ${e.dCTL!=null&&e.dCTL<-20?'bad':''}">${rk(e.dCTL,0)}</span></td><td>${e.efPre?f1(e.efPre,3)+' → '+(e.efPost?f1(e.efPost,3):'—'):'—'}</td><td><span class="dl ${e.dEF!=null?(e.dEF<-3?'bad':e.dEF>0?'good':''):''}">${rk(e.dEF)}</span></td><td>${e.pacePre&&e.pacePost?fmtP(e.pacePre)+' → '+fmtP(e.pacePost):'—'}</td><td>${e.rec!=null?e.rec+' dias':e.recOpen?'em curso':'—'}</td><td>${f1(e.kmPre,0)} → ${f1(e.kmPost,0)}</td></tr>`).join('');
+ const tbl=`<div class="card mt"><h4>Todas as paradas</h4><p class="sub">Eficiência e ritmo comparam os treinos fáceis das 5 semanas antes com os 3 primeiros fáceis da volta. "Recuperou" = dias até a eficiência voltar a 98% do nível anterior. F = futebol, M = musculação no período.</p><div class="ctl" style="margin:0 0 10px"><span>Ordenar por:</span><select data-sx="psort"><option value="dias"${sortBy==='dias'?' selected':''}>Mais longas</option><option value="data"${sortBy==='data'?' selected':''}>Mais recentes</option></select></div><div class="sc"><table><thead><tr><th class="l">Última corrida</th><th class="l">Volta</th><th>Dias sem correr</th><th>Outras</th><th>Forma</th><th>Queda</th><th>Eficiência</th><th>Variação</th><th>Ritmo fácil</th><th>Recuperou</th><th>Km/sem</th></tr></thead><tbody>${tr}</tbody></table></div></div>`;
+ const d30=new Set(ACTS.filter(a=>a.ms>N-30*DAY).map(a=>a.d)).size,n30=ACTS.filter(a=>a.ms>N-30*DAY).length,p30=new Set(ACTS.filter(a=>a.ms>N-60*DAY&&a.ms<=N-30*DAY).map(a=>a.d)).size;
+ const kp=`<div class="grid kpis">${kpiCard('Últimos 30 dias',(30-d30)+' <small>dias sem correr</small>',`${n30} corrida${n30===1?'':'s'} · 30 dias antes: ${30-p30} dias sem correr`,delta(30-d30,30-p30,{mode:'abs',dec:0,unit:' dias',dir:-1,tol:0}))}${kpiCard('Paradas',eps.length,`de ${thr}+ dias no histórico`)}${kpiCard('Dias sem correr',sum(eps.map(e=>e.off)),'somando todas')}${kpiCard('Maior parada',longest.off+' <small>dias</small>',fmtDM(longest.a)+'/'+String(new Date(longest.a).getUTCFullYear()).slice(2)+(longest.runsIn?` · ${longest.runsIn} corrida${longest.runsIn>1?'s':''} no meio`:' · seguidos'))}${kpiCard('Queda média na volta',ok.length?rk(median(ok.map(e=>e.dEF))):'—','eficiência, mediana')}${kpiCard('Recuperação típica',rr.length?f1(median(rr.map(e=>e.rec)),0)+' <small>dias</small>':'—','até voltar ao nível anterior')}</div>`;
+ return ctl+curBox+hero+`<div class="mt">${kp}</div>`+sech('O que o seu histórico mostra')+evh+sech('Paradas no tempo')+tl+g2+tbl}
+
 /* ============ Hoje: prontidão, treino do dia, semana, progresso ============ */
 const CFG=()=>(typeof RAW!=='undefined'&&RAW&&RAW.cfg)||{};
 const DAB=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'],DLONG=['domingo','segunda-feira','terça-feira','quarta-feira','quinta-feira','sexta-feira','sábado'];
@@ -1577,6 +1639,7 @@ const PAGES=[
  ['ultimo','Último treino','Análise e comparação',pgLast,0,'<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>'],
  ['outros','Futebol e musculação','Frequência, destaques e impacto na corrida',pgOutros,0,'<circle cx="12" cy="12" r="9"/><path d="M12 7.5l4 2.9-1.5 4.6h-5L8 10.4z"/>'],
  ['mensal','Mês a mês e anual','Treinos por modalidade e melhores meses',pgMensal,0,'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M7 14h2M11 14h2M15 14h2M7 17h2M11 17h2"/>'],
+ ['paradas','Paradas e retomadas','Quanto você perde quando para',pgParadas,0,'<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>'],
  ['pano','Panorama','Visão geral em gráficos',pgPano,0,'<path d="M3 20V8l5 4 4-8 4 6 5-4v14z"/>'],
  ['resumo','Resumo','Como você está hoje',pgResumo,0,'<path d="M4 13a8 8 0 1 1 16 0"/><path d="M12 13l4-5"/><path d="M5 19h14"/>'],
  ['comparativos','Comparativos','Um período contra o outro',pgComparativos,0,'<path d="M7 4v16M7 4L3 8M7 4l4 4"/><path d="M17 20V4m0 16l4-4m-4 4l-4-4"/>'],
@@ -1597,7 +1660,7 @@ const PAGES=[
  ['dados','Qualidade dos dados','O que olhar com cuidado',pgDados,0,'<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/>']];
 const SECT=[['hoje','Hoje',['hoje'],'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'],
  ['treinos','Treinos',['ultimo','outros','treinos','intervalados'],'<path d="M13 4a2 2 0 1 0 0 .01M8 21l3-7 3 2v5M10 9l-3 3M11 8l4 1 2 3"/>'],
- ['progresso','Progresso',['pano','mensal','resumo','comparativos','volume','carga','intensidade','eficiencia','biomec'],'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'],
+ ['progresso','Progresso',['pano','mensal','paradas','resumo','comparativos','volume','carga','intensidade','eficiencia','biomec'],'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'],
  ['provas','Provas',['meta','plano','provas','prerace','exec'],'<path d="M6 21V4"/><path d="M6 4h11l-2 4 2 4H6"/>'],
  ['corpo','Corpo',['recuperacao','corpo','dados'],'<path d="M12 21s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.5-7 10-7 10z"/>']];
 const secOf=p=>SECT.find(s=>s[2].includes(p))||SECT[0];
