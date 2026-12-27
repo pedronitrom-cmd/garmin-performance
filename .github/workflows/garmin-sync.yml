@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: garmin-sync
+  cancel-in-progress: false
+
 jobs:
   sync:
     runs-on: ubuntu-latest
@@ -23,10 +27,23 @@ jobs:
           python-version: "3.12"
       - name: Install Garmin Personal API client and FIT parser
         run: python -m pip install --upgrade pip garmin-connect-personal-api-python fitparse
+      - name: Restore Garmin cache
+        uses: actions/cache/restore@v4
+        with:
+          path: cache
+          key: garmin-cache-${{ github.run_id }}
+          restore-keys: garmin-cache-
       - name: Fetch activity summaries and detailed FIT records
         env:
           GARMIN_PERSONAL_API_KEY: ${{ secrets.GARMIN_PERSONAL_API_KEY }}
         run: python scripts/sync_garmin.py
+      - name: Save Garmin cache
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: cache
+          key: garmin-cache-${{ github.run_id }}
       - name: Build interactive FIT dashboard
         run: python scripts/build_dashboard.py
       - name: Build Performance Center page
